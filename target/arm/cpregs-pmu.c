@@ -78,8 +78,16 @@ static int64_t swinc_ns_per(uint64_t ignored)
 static uint64_t cycles_get_count(CPUARMState *env)
 {
 #ifndef CONFIG_USER_ONLY
-    return muldiv64(qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL),
-                   ARM_CPU_FREQ, NANOSECONDS_PER_SECOND);
+    /*
+     * With precise icount, derive cycles from retired instructions alone so
+     * that idle time warped into QEMU_CLOCK_VIRTUAL is not charged: IPC is
+     * exactly 1 at shift=0 and 2^-shift otherwise, for deterministic profiles.
+     */
+    int64_t ns = icount_enabled() == ICOUNT_PRECISE
+                 ? icount_to_ns(icount_get_raw())
+                 : qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+
+    return muldiv64(ns, ARM_CPU_FREQ, NANOSECONDS_PER_SECOND);
 #else
     return cpu_get_host_ticks();
 #endif
