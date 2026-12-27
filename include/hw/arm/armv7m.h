@@ -12,6 +12,7 @@
 
 #include "hw/core/sysbus.h"
 #include "hw/intc/armv7m_nvic.h"
+#include "hw/misc/armv7m_dwt.h"
 #include "hw/misc/armv7m_ras.h"
 #include "target/arm/tcg/idau.h"
 #include "qom/object.h"
@@ -69,6 +70,7 @@ struct ARMv7MState {
     NVICState nvic;
     BitBandState bitband[ARMV7M_NUM_BITBANDS];
     ARMCPU *cpu;
+    ARMv7MDWT dwt;
     ARMv7MRAS ras;
     SysTickState systick[M_REG_NUM_BANKS];
 

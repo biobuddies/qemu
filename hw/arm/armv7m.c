@@ -515,6 +515,19 @@ static void armv7m_realize(DeviceState *dev, Error **errp)
                                             &s->systick_ns_mem, 1);
     }
 
+    /* ARMv6-M and v8-M Baseline have no cycle counter */
+    if (arm_feature(&s->cpu->env, ARM_FEATURE_M_MAIN)) {
+        object_initialize_child(OBJECT(dev), "armv7m-dwt",
+                                &s->dwt, TYPE_ARMV7M_DWT);
+        qdev_connect_clock_in(DEVICE(&s->dwt), "cpuclk", s->cpuclk);
+        sbd = SYS_BUS_DEVICE(&s->dwt);
+        if (!sysbus_realize(sbd, errp)) {
+            return;
+        }
+        memory_region_add_subregion_overlap(&s->container, 0xe0001000,
+                                            sysbus_mmio_get_region(sbd, 0), 1);
+    }
+
     /* If the CPU has RAS support, create the RAS register block */
     if (cpu_isar_feature(aa32_ras, s->cpu)) {
         object_initialize_child(OBJECT(dev), "armv7m-ras",
