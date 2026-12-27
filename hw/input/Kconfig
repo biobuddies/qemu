@@ -13,6 +13,10 @@ config PL050
 config PS2
     bool
 
+config CST816S
+    bool
+    depends on I2C
+
 config STELLARIS_GAMEPAD
     bool
 
