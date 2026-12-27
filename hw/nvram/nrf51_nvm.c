@@ -80,10 +80,29 @@ static const uint32_t ficr_content[64] = {
     0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF, 0xFFFFFFFF
 };
 
+/*
+ * nRF52832 FICR Registers Assignments, where they differ
+ * INFO.PART         0x100
+ * INFO.VARIANT      0x104
+ * INFO.PACKAGE      0x108
+ * INFO.RAM          0x10C
+ * INFO.FLASH        0x110
+ */
+static const uint32_t nrf52832_ficr_content[0x460 / 4] = {
+    [0 ... 0x460 / 4 - 1] = 0xFFFFFFFF,
+    [0x010 / 4] = 0x00001000,
+    [0x014 / 4] = 0x00000080,
+    [0x060 / 4] = 0x12345678, 0x9ABCDEF1,
+    [0x0A4 / 4] = 0x12345678, 0x9ABCDEF1,
+    [0x100 / 4] = 0x00052832, 0x41414530, 0x00002000, 0x00000040, 0x00000200,
+};
+
 static uint64_t ficr_read(void *opaque, hwaddr offset, unsigned int size)
 {
-    assert(offset < sizeof(ficr_content));
-    return ficr_content[offset / 4];
+    NRF51NVMClass *nc = NRF51_NVM_GET_CLASS(opaque);
+
+    assert(offset < nc->ficr_size);
+    return nc->ficr_content[offset / 4];
 }
 
 static void ficr_write(void *opaque, hwaddr offset, uint64_t value,
@@ -219,6 +238,7 @@ static void io_write(void *opaque, hwaddr offset, uint64_t value,
         unsigned int size)
 {
     NRF51NVMState *s = NRF51_NVM(opaque);
+    uint32_t page_size = NRF51_NVM_GET_CLASS(s)->page_size;
 
     switch (offset) {
     case NRF51_NVMC_CONFIG:
@@ -228,11 +248,10 @@ static void io_write(void *opaque, hwaddr offset, uint64_t value,
     case NRF51_NVMC_ERASEPCR1:
         if (s->config & NRF51_NVMC_CONFIG_EEN) {
             /* Mask in-page sub address */
-            value &= ~(NRF51_PAGE_SIZE - 1);
-            if (value <= (s->flash_size - NRF51_PAGE_SIZE)) {
-                memset(s->storage + value, 0xFF, NRF51_PAGE_SIZE);
-                memory_region_flush_rom_device(&s->flash, value,
-                                               NRF51_PAGE_SIZE);
+            value &= ~(page_size - 1);
+            if (value <= (s->flash_size - page_size)) {
+                memset(s->storage + value, 0xFF, page_size);
+                memory_region_flush_rom_device(&s->flash, value, page_size);
             }
         } else {
             qemu_log_mask(LOG_GUEST_ERROR,
@@ -318,6 +337,7 @@ static const MemoryRegionOps flash_ops = {
 static void nrf51_nvm_init(Object *obj)
 {
     NRF51NVMState *s = NRF51_NVM(obj);
+    NRF51NVMClass *nc = NRF51_NVM_GET_CLASS(obj);
     SysBusDevice *sbd = SYS_BUS_DEVICE(obj);
 
     memory_region_init_io(&s->mmio, obj, &io_ops, s, "nrf51_soc.nvmc",
@@ -325,11 +345,11 @@ static void nrf51_nvm_init(Object *obj)
     sysbus_init_mmio(sbd, &s->mmio);
 
     memory_region_init_io(&s->ficr, obj, &ficr_ops, s, "nrf51_soc.ficr",
-                          sizeof(ficr_content));
+                          nc->ficr_size);
     sysbus_init_mmio(sbd, &s->ficr);
 
     memory_region_init_io(&s->uicr, obj, &uicr_ops, s, "nrf51_soc.uicr",
-                          sizeof(s->uicr_content));
+                          nc->uicr_size);
     sysbus_init_mmio(sbd, &s->uicr);
 }
 
@@ -343,6 +363,8 @@ static void nrf51_nvm_realize(DeviceState *dev, Error **errp)
     }
 
     s->storage = memory_region_get_ram_ptr(&s->flash);
+    /* Non-volatile, so erased here rather than on reset */
+    memset(s->uicr_content, 0xFF, sizeof(s->uicr_content));
     sysbus_init_mmio(SYS_BUS_DEVICE(dev), &s->flash);
 }
 
@@ -351,7 +373,6 @@ static void nrf51_nvm_reset(DeviceState *dev)
     NRF51NVMState *s = NRF51_NVM(dev);
 
     s->config = 0x00;
-    memset(s->uicr_content, 0xFF, sizeof(s->uicr_content));
 }
 
 static const Property nrf51_nvm_properties[] = {
@@ -360,11 +381,11 @@ static const Property nrf51_nvm_properties[] = {
 
 static const VMStateDescription vmstate_nvm = {
     .name = "nrf51_soc.nvm",
-    .version_id = 1,
-    .minimum_version_id = 1,
+    .version_id = 2,
+    .minimum_version_id = 2,
     .fields = (const VMStateField[]) {
         VMSTATE_UINT32_ARRAY(uicr_content, NRF51NVMState,
-                NRF51_UICR_FIXTURE_SIZE),
+                NRF52832_UICR_FIXTURE_SIZE),
         VMSTATE_UINT32(config, NRF51NVMState),
         VMSTATE_END_OF_LIST()
     }
@@ -373,6 +394,12 @@ static const VMStateDescription vmstate_nvm = {
 static void nrf51_nvm_class_init(ObjectClass *klass, const void *data)
 {
     DeviceClass *dc = DEVICE_CLASS(klass);
+    NRF51NVMClass *nc = NRF51_NVM_CLASS(klass);
+
+    nc->page_size = NRF51_PAGE_SIZE;
+    nc->ficr_content = ficr_content;
+    nc->ficr_size = sizeof(ficr_content);
+    nc->uicr_size = NRF51_UICR_SIZE;
 
     device_class_set_props(dc, nrf51_nvm_properties);
     dc->vmsd = &vmstate_nvm;
@@ -380,17 +407,35 @@ static void nrf51_nvm_class_init(ObjectClass *klass, const void *data)
     device_class_set_legacy_reset(dc, nrf51_nvm_reset);
 }
 
+static void nrf52832_nvm_class_init(ObjectClass *klass, const void *data)
+{
+    NRF51NVMClass *nc = NRF51_NVM_CLASS(klass);
+
+    nc->page_size = 4096;
+    nc->ficr_content = nrf52832_ficr_content;
+    nc->ficr_size = sizeof(nrf52832_ficr_content);
+    nc->uicr_size = NRF52832_UICR_FIXTURE_SIZE * 4;
+}
+
 static const TypeInfo nrf51_nvm_info = {
     .name = TYPE_NRF51_NVM,
     .parent = TYPE_SYS_BUS_DEVICE,
     .instance_size = sizeof(NRF51NVMState),
     .instance_init = nrf51_nvm_init,
+    .class_size = sizeof(NRF51NVMClass),
     .class_init = nrf51_nvm_class_init
+};
+
+static const TypeInfo nrf52832_nvm_info = {
+    .name = TYPE_NRF52832_NVM,
+    .parent = TYPE_NRF51_NVM,
+    .class_init = nrf52832_nvm_class_init
 };
 
 static void nrf51_nvm_register_types(void)
 {
     type_register_static(&nrf51_nvm_info);
+    type_register_static(&nrf52832_nvm_info);
 }
 
 type_init(nrf51_nvm_register_types)
