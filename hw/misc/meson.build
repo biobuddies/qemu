@@ -156,6 +156,7 @@ system_ss.add(when: 'CONFIG_ASPEED_SOC', if_true: files(
 system_ss.add(when: 'CONFIG_MSF2', if_true: files('msf2-sysreg.c'))
 system_ss.add(when: 'CONFIG_NRF51_SOC', if_true: files('nrf51_rng.c'))
 system_ss.add(when: 'CONFIG_NRF52832_SOC', if_true: files(
+  'nrf52_ecb.c',
   'nrf52_power.c',
   'nrf52_ppi.c',
 ))
