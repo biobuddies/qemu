@@ -63,13 +63,14 @@ static void update_output_irq(NRF51GPIOState *s, size_t i,
     bool old_connected = extract32(s->old_out_connected, i, 1);
     bool old_level = extract32(s->old_out, i, 1);
 
+    /* Save first: a device may answer by driving another pin */
+    s->old_out = deposit32(s->old_out, i, 1, level);
+    s->old_out_connected = deposit32(s->old_out_connected, i, 1, connected);
+
     if ((old_connected != connected) || (old_level != level)) {
         qemu_set_irq(s->output[i], irq_level);
         trace_nrf51_gpio_update_output_irq(i, irq_level);
     }
-
-    s->old_out = deposit32(s->old_out, i, 1, level);
-    s->old_out_connected = deposit32(s->old_out_connected, i, 1, connected);
 }
 
 static void update_state(NRF51GPIOState *s)

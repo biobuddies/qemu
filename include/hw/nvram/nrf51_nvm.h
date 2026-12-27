@@ -25,9 +25,11 @@
 #include "hw/core/sysbus.h"
 #include "qom/object.h"
 #define TYPE_NRF51_NVM "nrf51_soc.nvm"
-OBJECT_DECLARE_SIMPLE_TYPE(NRF51NVMState, NRF51_NVM)
+#define TYPE_NRF52832_NVM "nrf52832-nvm"
+OBJECT_DECLARE_TYPE(NRF51NVMState, NRF51NVMClass, NRF51_NVM)
 
 #define NRF51_UICR_FIXTURE_SIZE 64
+#define NRF52832_UICR_FIXTURE_SIZE 256
 
 #define NRF51_NVMC_SIZE         0x1000
 
@@ -53,12 +55,21 @@ struct NRF51NVMState {
     MemoryRegion uicr;
     MemoryRegion flash;
 
-    uint32_t uicr_content[NRF51_UICR_FIXTURE_SIZE];
+    uint32_t uicr_content[NRF52832_UICR_FIXTURE_SIZE];
     uint32_t flash_size;
     uint8_t *storage;
 
     uint32_t config;
 
+};
+
+struct NRF51NVMClass {
+    SysBusDeviceClass parent_class;
+
+    uint32_t page_size;
+    const uint32_t *ficr_content;
+    uint32_t ficr_size;
+    uint32_t uicr_size;
 };
 
 
