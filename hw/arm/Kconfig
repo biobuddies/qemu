@@ -730,6 +730,16 @@ config NRF52832_SOC
     select SSI
     select UNIMP
 
+config PINETIME
+    bool
+    default y
+    depends on TCG && ARM
+    select CST816S
+    select NRF52832_SOC
+    select SSI_M25P80
+    select ST7789
+    select STELLARIS_GAMEPAD # Side button
+
 config EMCRAFT_SF2
     bool
     default y
